@@ -4,7 +4,7 @@ A long-term learning and engineering project on **robotics perception**: underst
 
 The work is done milestone by milestone on the **nuScenes v1.0-mini** dataset. The emphasis is on *understanding*: algorithms are implemented from first principles where practical (using libraries only for fundamentals such as linear algebra and KD-tree queries), tested on small synthetic cases before real data, visualised, and documented in notebooks.
 
-> **Status in one line:** LiDAR loading, coordinate transformations, and RANSAC ground segmentation are implemented and documented. Euclidean clustering is the current milestone and has **not** been implemented yet. Everything under "Planned" is future work.
+> **Status in one line:** LiDAR loading, coordinate transformations, and RANSAC ground segmentation are implemented and documented. A first Euclidean clustering (KD-tree + BFS) is implemented and tested on a synthetic set and one real scan; it still chains along walls and kerbs and fragments distant surfaces, and it has **not** been evaluated against annotations. Everything under "Planned" is future work.
 
 ## Contents
 
@@ -34,11 +34,11 @@ The current focus is the first major project: **LiDAR-based 3D perception on nuS
 
 | Area | State | Evidence |
 |---|---|---|
-| Dataset exploration (scenes, samples, calibration, ego pose, annotations) | Done | `scripts/explore_dataset.py`, `notebooks/nuscene_dataset.ipynb` |
-| LiDAR loading and inspection (format, ranges, rings, density vs range) | Done | `src/dataset/pointcloud.py`, `scripts/inspect_lidar.py`, `notebooks/Lidar.ipynb` |
-| Coordinate frames, homogeneous transforms, LiDAR to camera chain | Done (code is in a script and the notebook, not yet in `src/calibration/`) | `scripts/explore_dataset.py`, `notebooks/coordinate_transforms.ipynb` |
-| Ground segmentation: orientation-constrained RANSAC + SVD refinement | Done, tested on a synthetic cloud and 5 real scans | `src/detection/ground_segmentation.py`, `scripts/test_*.py`, `notebooks/ground_segmentation.ipynb` |
-| Euclidean clustering (KD-tree + BFS) | **In progress.** `src/detection/clustering.py` is an empty placeholder | none yet |
+| Dataset exploration (scenes, samples, calibration, ego pose, annotations) | Done | `scripts/explore_dataset.py`, `notebooks/01_nuscenes_dataset.ipynb` |
+| LiDAR loading and inspection (format, ranges, rings, density vs range) | Done | `src/dataset/pointcloud.py`, `scripts/inspect_lidar.py`, `notebooks/03_lidar_scan.ipynb` |
+| Coordinate frames, homogeneous transforms, LiDAR to camera chain | Done (code is in a script and the notebook, not yet in `src/calibration/`) | `scripts/explore_dataset.py`, `notebooks/02_coordinate_transforms.ipynb` |
+| Ground segmentation: orientation-constrained RANSAC + SVD refinement | Done, tested on a synthetic cloud and 5 real scans | `src/detection/ground_segmentation.py`, `scripts/test_*.py`, `notebooks/04_ground_segmentation.ipynb` |
+| Euclidean clustering (KD-tree + BFS) | **First version works on a synthetic set and one real scan.** Known limits: fixed `eps`, chaining, fragmentation. Not yet evaluated (no precision/recall) | `src/detection/clustering.py`, `scripts/test_clustering_*.py`, `notebooks/05_euclidean_clustering.ipynb` |
 | Detection, tracking, fusion, dashboard | Planned | none yet |
 
 **What "tested" means here:** ground segmentation was validated on one synthetic dataset and five scans spread across the 404 LiDAR sweeps in v1.0-mini. That is a sanity check, not a robustness study. There are no automated unit tests yet (`tests/` does not exist).
@@ -62,7 +62,7 @@ multisensor-perception-lab/
 ├── src/
 │   ├── calibration/              # transforms.py is an empty placeholder
 │   ├── dataset/                  # pointcloud.py: LiDAR loader
-│   ├── detection/                # ground_segmentation.py; clustering.py (empty)
+│   ├── detection/                # ground_segmentation.py; clustering.py
 │   ├── fusion/                   # empty, planned
 │   ├── tracking/                 # empty, planned
 │   └── visualization/            # empty, planned
@@ -120,7 +120,7 @@ data/raw/nuscenes/
 
 (The location is configured in `configs/nuscenes_config.yaml` and hard-coded as `data/raw/nuscenes` in the scripts.)
 
-LiDAR files are raw float32 arrays with five values per point (x, y, z, intensity, ring), read with `np.fromfile(path, dtype=np.float32).reshape(-1, 5)`. For the `LIDAR_TOP` sensor frame, calibration shows **x right, y forward, z up**, tilted about 1.4 degrees relative to the vehicle. See `notebooks/Lidar.ipynb` and `notebooks/coordinate_transforms.ipynb`.
+LiDAR files are raw float32 arrays with five values per point (x, y, z, intensity, ring), read with `np.fromfile(path, dtype=np.float32).reshape(-1, 5)`. For the `LIDAR_TOP` sensor frame, calibration shows **x right, y forward, z up**, tilted about 1.4 degrees relative to the vehicle. See `notebooks/03_lidar_scan.ipynb` and `notebooks/02_coordinate_transforms.ipynb`.
 
 ## Implemented modules and scripts
 
@@ -130,7 +130,7 @@ LiDAR files are raw float32 arrays with five values per point (x, y, z, intensit
 |---|---|
 | `src/dataset/pointcloud.py` | `load_lidar_points(nusc, sample, channel)` returns an (N, 5) array and the `sample_data` record |
 | `src/detection/ground_segmentation.py` | `fit_plane_ransac(points, ...)`: RANSAC with a 15 degree orientation constraint, SVD refinement and inlier recomputation. `refine_plane_svd(points)`. `plane_angle_from_vertical(plane)` |
-| `src/detection/clustering.py` | Empty |
+| `src/detection/clustering.py` | `euclidean_clustering(points, eps, min_size, max_size)`: `cKDTree` radius queries with our own BFS; returns a list of index arrays |
 | `src/calibration/transforms.py` | Empty (the transform helpers currently live in `scripts/explore_dataset.py` and the notebook) |
 
 ### `scripts/`
@@ -144,17 +144,19 @@ LiDAR files are raw float32 arrays with five values per point (x, y, z, intensit
 | `test_nuscenes_ground.py` | Unconstrained/constrained RANSAC on a real scan, with Open3D visualisations |
 | `test_ground_multiple_scans.py` | Ground segmentation on five evenly spaced scans |
 | `segment_ground.py` | Empty placeholder |
+| `test_clustering_synthetic.py` | Clustering on two blobs, noise and the far-pedestrian case, with known answers |
+| `test_clustering_nuscenes.py` | Crop, ground removal, clustering, metre-size filter and `eps` sweep on one real scan, with an Open3D view |
 
 ## Notebooks
 
 | Notebook | Topic | Status |
 |---|---|---|
-| `nuscene_dataset.ipynb` | nuScenes tables, token relationships, annotations, sensor timing | Complete |
-| `coordinate_transforms.ipynb` | Frames, rigid transforms, homogeneous matrices, quaternions, LiDAR to camera chain, validation by projection | Complete |
-| `Lidar.ipynb` | LiDAR file format, frame, rings, beam geometry, density vs range | Complete |
-| `ground_segmentation.ipynb` | Plane geometry, RANSAC, SVD refinement, failure case, orientation constraint, validation | Complete |
-| `learn.ipynb` | Early free-form notes (dataset layout, first transform derivation) | Informal notes, superseded by the notebooks above |
-| `euclidean_clustering.ipynb` | KD-tree, BFS, connected components, parameter study | Planned, written alongside the clustering milestone |
+| `01_nuscenes_dataset.ipynb` | nuScenes tables, token relationships, annotations, sensor timing | Complete |
+| `02_coordinate_transforms.ipynb` | Frames, rigid transforms, homogeneous matrices, quaternions, LiDAR to camera chain, validation by projection | Complete |
+| `03_lidar_scan.ipynb` | LiDAR file format, frame, rings, beam geometry, density vs range | Complete |
+| `04_ground_segmentation.ipynb` | Plane geometry, RANSAC, SVD refinement, failure case, orientation constraint, validation | Complete |
+| `00_early_notes.ipynb` | Early free-form notes (dataset layout, first transform derivation) | Informal notes, superseded by the notebooks above |
+| `05_euclidean_clustering.ipynb` | KD-tree, BFS, parameters, precision/recall concepts, real scan, metre-size filter, `eps` sweep, limitations | Complete for the first version (no evaluation yet) |
 
 The notebooks were executed with outputs saved, and write their figures to `assets/screenshots/<topic>/`.
 
@@ -184,7 +186,7 @@ The notebooks were executed with outputs saved, and write their figures to `asse
 
 **In progress**
 
-- [ ] Euclidean clustering of non-ground points (KD-tree radius search + BFS, implemented from scratch with `scipy.spatial.cKDTree` for neighbour queries). Includes parameter study, failure cases (close objects, sparse far objects) and its notebook
+- [ ] Euclidean clustering of non-ground points: first version, `eps` sweep and size-in-metres filter done; still to do: minimum-height filter, several scans, evaluation against annotations
 
 **Planned** (in rough order)
 
